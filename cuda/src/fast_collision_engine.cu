@@ -197,7 +197,7 @@ public:
         config.query_radius = fcd_core_resolve_query_radius(config.query_radius);
         if (config.bvh_stride == 0u) config.bvh_stride = 1u;
 
-        bvhTopK = static_cast<int>(fcd_core_resolve_bvh_top_k(config.bvh_stride, 0u));
+        bvhTopK = static_cast<int>(fcd_core_resolve_bvh_top_k(config.bvh_stride, config.bvh_top_k));
         const uint32_t v = mesh.vertexCount;
         const uint32_t f = mesh.faceCount;
         const uint32_t e = mesh.edgeCount;
@@ -812,6 +812,7 @@ FCD_API void fcd_default_config(FcdBackend backend, float query_radius, FcdConfi
     out_config->hash_stride = 2u;
     out_config->bvh_stride = 1u;
     out_config->meshlet_high_recall = 0u;
+    out_config->bvh_top_k = 0u;
 }
 
 FCD_API FcdDetector* fcd_create(

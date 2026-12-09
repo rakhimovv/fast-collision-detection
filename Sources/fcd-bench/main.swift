@@ -51,17 +51,18 @@ print("# FastCollision Benchmark Scoreboard (`\(deviceName)`)")
 print("Independent frozen CPU spatial-hash oracle | \(external ? "External" : "Median-of-3 GPU") timing | 3-substep temporal recall | VT + EE\n")
 
 let scenarios = makeScenarios()
-var algoSpecs: [(label: String, backend: CollisionBackend, hashStride: Int, bvhStride: Int, meshletHighRecall: Bool, fastBudget: Bool)] = [
-    ("bvh8 (exact, s=1)",       .bvh8,       2, 1, false, false),
-    ("bvh8 (amort, s=2)",       .bvh8,       2, 2, false, false),
-    ("st-knn (hash s=2)",       .stKnn,      2, 1, false, false),
-    ("st-knn (fast, s=6)",      .stKnn,      6, 1, false, true),
-    ("st-knn (hash s=1)",       .stKnn,      1, 1, false, false),
-    ("grid-hash (exact)",       .gridHash,   1, 1, false, false),
-    ("meshlet-knn (s=6)",       .meshletKnn, 1, 1, false, false),
-    ("meshlet-knn (s=6, high)", .meshletKnn, 1, 1, true,  false),
+var algoSpecs: [(label: String, backend: CollisionBackend, hashStride: Int, bvhStride: Int, meshletHighRecall: Bool, fastBudget: Bool, bvhTopK: Int)] = [
+    ("bvh8 (exact, s=1)",       .bvh8,       2, 1, false, false, 0),
+    ("bvh8 (amort, s=2)",       .bvh8,       2, 2, false, false, 0),
+    ("bvh8 (amort, s=2, K=16)", .bvh8,       2, 2, false, false, 16),
+    ("st-knn (hash s=2)",       .stKnn,      2, 1, false, false, 0),
+    ("st-knn (fast, s=6)",      .stKnn,      6, 1, false, true, 0),
+    ("st-knn (hash s=1)",       .stKnn,      1, 1, false, false, 0),
+    ("grid-hash (exact)",       .gridHash,   1, 1, false, false, 0),
+    ("meshlet-knn (s=6)",       .meshletKnn, 1, 1, false, false, 0),
+    ("meshlet-knn (s=6, high)", .meshletKnn, 1, 1, true,  false, 0),
 ]
-if external { algoSpecs = [(externalLabel, .stKnn, 1, 1, false, false)] }
+if external { algoSpecs = [(externalLabel, .stKnn, 1, 1, false, false, 0)] }
 var totals = algoSpecs.map { AlgoScore(label: $0.label) }
 var jsonScenes = [[String: Any]]()
 
@@ -86,6 +87,7 @@ for sc in scenarios {
             queryRadius: sc.queryRadius,
             hashStride: spec.hashStride,
             bvhStride: spec.bvhStride,
+            bvhTopK: spec.bvhTopK,
             meshletHighRecall: spec.meshletHighRecall,
             fastBudget: spec.fastBudget
         )

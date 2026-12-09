@@ -35,6 +35,7 @@ struct AlgoSpec {
     uint32_t bvhStride;
     uint32_t meshletHighRecall = 0u;
     bool fastBudget = false;
+    uint32_t bvhTopK = 0u;  // 0 = auto (4 * bvhStride, max 16)
 };
 
 struct AlgoScore {
@@ -212,6 +213,7 @@ int main(int argc, char** argv) {
     std::vector<AlgoSpec> algoSpecs = {
         {"bvh8 (exact, s=1)",       FCD_BACKEND_BVH8,        2u, 1u, 0u, false},
         {"bvh8 (amort, s=2)",       FCD_BACKEND_BVH8,        2u, 2u, 0u, false},
+        {"bvh8 (amort, s=2, K=16)", FCD_BACKEND_BVH8,        2u, 2u, 0u, false, 16u},
         {"st-knn (hash s=2)",       FCD_BACKEND_ST_KNN,      2u, 1u, 0u, false},
         {"st-knn (fast, s=6)",      FCD_BACKEND_ST_KNN,      6u, 1u, 0u, true},
         {"st-knn (hash s=1)",       FCD_BACKEND_ST_KNN,      1u, 1u, 0u, false},
@@ -251,7 +253,7 @@ int main(int argc, char** argv) {
         for (size_t aIdx = 0; aIdx < algoSpecs.size(); ++aIdx) {
             const auto& spec = algoSpecs[aIdx];
             const uint32_t kPerQuery = (spec.backend == FCD_BACKEND_BVH8)
-                ? std::min<uint32_t>(16u, std::max<uint32_t>(4u, 4u * spec.bvhStride))
+                ? std::min<uint32_t>(16u, std::max<uint32_t>(4u, spec.bvhTopK ? spec.bvhTopK : 4u * spec.bvhStride))
                 : 4u;
             const uint32_t maxVt = external ? 0u : std::max<uint32_t>(64u, mesh.vertexCount * kPerQuery);
             const uint32_t maxEe = external ? 0u : std::max<uint32_t>(64u, mesh.edgeCount * kPerQuery);
@@ -262,6 +264,7 @@ int main(int argc, char** argv) {
                 cfg.hash_stride = spec.hashStride;
                 cfg.bvh_stride = spec.bvhStride;
                 cfg.meshlet_high_recall = spec.meshletHighRecall;
+                cfg.bvh_top_k = spec.bvhTopK;
                 cfg.max_vt_pairs = maxVt;
                 cfg.max_ee_pairs = maxEe;
                 det = fcd_create(sc.restPos.data(), vCount, sc.faces.data(), fCount, &cfg);

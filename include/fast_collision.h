@@ -21,10 +21,12 @@ typedef struct FcdConfig {
     FcdBackend backend;
     float query_radius;
     uint32_t max_vt_pairs;   // 0 = auto (vertex_count * K); query the result with fcd_get_pair_capacity
-    uint32_t max_ee_pairs;   // 0 = auto (edge_count * K); K = 4, or min(16, 4 * bvh_stride) when bvh_stride > 1 (grid-hash stops at this cap)
+    uint32_t max_ee_pairs;   // 0 = auto (edge_count * K); K = the resolved bvh_top_k (4 at the defaults) (grid-hash stops at this cap)
     uint32_t hash_stride;    // ST-kNN: rebuild hash every N steps (default 2; 1 = every step; 0 = hash-free)
     uint32_t bvh_stride;     // BVH8: refit+query every N steps (default 1 = exact every step; 2 = amortized, keeps 4*N nearest per query)
     uint32_t meshlet_high_recall; // Meshlet-kNN: 0 = Tier 3 fast default, 1 = Tier 2 high-recall (>= 99.5% EE crit)
+    uint32_t bvh_top_k;      // BVH8: nearest candidates kept per query (0 = auto: 4 * bvh_stride, max 16; else clamped to 4..16).
+                             // With bvh_stride = 2, 16 keeps EE crit at 100% on the suite (auto 8 gives about 98%).
 } FcdConfig;
 
 typedef struct FcdDetectStats {

@@ -18,6 +18,7 @@ class FcdConfig(ctypes.Structure):
         ("hash_stride", ctypes.c_uint32),
         ("bvh_stride", ctypes.c_uint32),
         ("meshlet_high_recall", ctypes.c_uint32),
+        ("bvh_top_k", ctypes.c_uint32),
     ]
 
 
@@ -154,6 +155,7 @@ class CollisionDetector:
         max_vt_pairs: int = 0,
         max_ee_pairs: int = 0,
         meshlet_high_recall: bool = False,
+        bvh_top_k: int = 0,
     ):
         self._lib = _get_lib()
         pos = np.ascontiguousarray(rest_positions, dtype=np.float32).reshape(-1, 3)
@@ -169,6 +171,7 @@ class CollisionDetector:
         cfg.max_vt_pairs = int(max_vt_pairs)
         cfg.max_ee_pairs = int(max_ee_pairs)
         cfg.meshlet_high_recall = 1 if meshlet_high_recall else 0
+        cfg.bvh_top_k = int(bvh_top_k)
 
         handle = self._lib.fcd_create(
             pos.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
