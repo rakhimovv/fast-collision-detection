@@ -1771,7 +1771,7 @@ kernel void st_prop_ee_long(
 
     if (hasRevE) {
         dirty = false;
-        if (lane < 4u) {
+        if (lane < CAND_STRIDE) {
             dirty |= evalEdgeCand(extE, u0, u1, p0, d1, aLenSq, invA, loP, hiP, adjU0, adjU1, myRev, edgeGeo, edgePerm, bodyIds, top);
         }
         if (simd_any(dirty)) {
