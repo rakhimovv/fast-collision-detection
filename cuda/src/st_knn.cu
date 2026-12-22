@@ -190,7 +190,7 @@ __device__ __forceinline__ void fileFaceInBucket(
 template <bool kGather>
 FCD_ST_ENTRY() st_pack_insert_hash_kernel(
     StCudaParams u,
-    uint32_t forgetBuild,
+    uint32_t forgetBuild,               // 1 = drop the stored hash, 2 = also a scheduled signed refresh
     const float* __restrict__ pos,
     const uint32_t* __restrict__ faces,
     uint32_t* __restrict__ faceHashCount,
@@ -198,7 +198,7 @@ FCD_ST_ENTRY() st_pack_insert_hash_kernel(
     const uint32_t* __restrict__ edges,
     StFaceGeo* __restrict__ faceGeo,
     StEdgeGeo* __restrict__ edgeGeo,
-    uint32_t* __restrict__ hashState,   // [0..1] CFL flags, [2] last build step, [3] invCell, [4] prevBuf, [5] curBuf
+    uint32_t* __restrict__ hashState,   // [0..1] CFL flags, [2] last build or signed refresh step, [3] invCell (0 = no hash), [4] prevBuf, [5] curBuf
     uint32_t* __restrict__ pairCounts,
     uint32_t* __restrict__ longState,   // [0..1] slot 0 (count, cursor), [2..3] slot 1 (count, cursor)
     uint32_t* __restrict__ longEdgeQueue,
@@ -225,7 +225,7 @@ FCD_ST_ENTRY() st_pack_insert_hash_kernel(
     // - pairCounts is only written by downstream VT/EE kernels.
     // - longState[cflSlot*2] is incremented here and reset post-consumption in st_prop_ee_kernel;
     //   nextSlot is untouched in this kernel.
-    // - hashState[cflSlot] is read only when forgetBuild == 0 and written only when forgetBuild != 0.
+    // - hashState[cflSlot] is read by all threads only when forgetBuild == 0. Otherwise only thread 0 uses it.
     // - hashState[4] (prevBuf) is read-only here and committed to hashState[5] downstream.
     if (gid == 0u) {
         pairCounts[0] = 0u;
@@ -235,9 +235,11 @@ FCD_ST_ENTRY() st_pack_insert_hash_kernel(
         hashState[nextSlot] = 0u;
         hashState[5] = curBuf;
         if (forgetBuild != 0u) {
+            // A set flag here means the motion check triggered a signed refresh in this step.
+            const bool signedRefresh = forgetBuild == 2u || hashState[cflSlot] != 0u;
             hashState[cflSlot] = 0u;
             if (!refresh) {
-                hashState[2] = 0u;
+                hashState[2] = signedRefresh ? u.detectCount : 0u;
                 hashState[3] = 0u;
             }
         }
@@ -1308,7 +1310,9 @@ FCD_ST_ENTRY(__launch_bounds__(128)) st_prop_vt_kernel(
         const uint32_t mask = quadBallot(recent != INVALID_ID && recent == earlier, quadShift);
         const uint32_t from = mask ? (__ffs(mask) - 1) : 0u;
         const uint32_t keep = __shfl_sync(0xFFFFFFFFu, recent, quadShift + from);
-        if (keep != INVALID_ID && top.id7 != INVALID_ID && !top.containsRaw(keep))
+        // After a signed refresh in this step all eight faces are the nearest ones.
+        const bool signedRefresh = !kAlwaysHash && doHashFlag && doHashFlag[3] == 0u && doHashFlag[2] == u.detectCount;
+        if (!signedRefresh && keep != INVALID_ID && top.id7 != INVALID_ID && !top.containsRaw(keep))
             top.id7 = keep;
     }
 #endif
@@ -2615,7 +2619,7 @@ cudaError_t launchStCflCheck(
 cudaError_t launchStKnn(
     const StCudaParams& params,
     bool cflCheck,
-    bool forgetBuild,
+    uint32_t forgetBuild,
     bool compactAdj,
     bool ringMore,
     bool fastMode,
@@ -2679,13 +2683,13 @@ cudaError_t launchStKnn(
 
     if (gather) {
         st_pack_insert_hash_kernel<true><<<packBlocks, 256, 0, stream>>>(
-            params, forgetBuild ? 1u : 0u,
+            params, forgetBuild,
             d_pos, d_faces, d_faceHashCount, d_faceHashSlots,
             d_edges, d_stFaceGeo, d_stEdgeGeo, d_stDoHashFlag, d_pairCounts, d_stLongState, d_stLongEdgeQueue,
             remap.vertPerm, remap.pos);
     } else {
         st_pack_insert_hash_kernel<false><<<packBlocks, 256, 0, stream>>>(
-            params, forgetBuild ? 1u : 0u,
+            params, forgetBuild,
             stPos, d_faces, d_faceHashCount, d_faceHashSlots,
             d_edges, d_stFaceGeo, d_stEdgeGeo, d_stDoHashFlag, d_pairCounts, d_stLongState, d_stLongEdgeQueue,
             nullptr, nullptr);

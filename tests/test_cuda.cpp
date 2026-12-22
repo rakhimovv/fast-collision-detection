@@ -19,6 +19,8 @@ extern "C" uint32_t fcd_test_grid_hash_buffer_count(const FcdDetector* det);
 
 extern "C" int32_t fcd_test_seed_ee_history(
     FcdDetector* det, const uint32_t* prev, const uint32_t* older, uint32_t count);
+extern "C" int32_t fcd_test_seed_vt_history(
+    FcdDetector* det, const uint32_t* prev, const uint32_t* older, uint32_t count);
 
 namespace {
 
@@ -1756,6 +1758,63 @@ void testStK8FanRecovery() {
     }
 }
 
+// A leader displaced by eight nearer faces keeps the last slot, except on a signed refresh, which is exact.
+void testStK8VtTailOnRefresh() {
+    std::printf("[test] CUDA st-knn K=8 VT last slot on ordinary, hash and signed refresh steps\n");
+    constexpr float radius = 0.0075f;
+    // One query vertex under nine stacked faces (ids 1..9, nearest first) and a distant fan of eight spokes.
+    std::vector<float> p = {0,0,0, -10,0,-20, 10,0,-20};
+    std::vector<uint32_t> faces = {0,1,2};
+    for (uint32_t i = 0; i < 9; ++i) {
+        const float z = i < 8 ? 0.5f + 0.1f * i : 1.5f;
+        p.insert(p.end(), {-5,-5,z, 5,-5,z, 0,6,z});
+        faces.insert(faces.end(), {3u+3u*i, 4u+3u*i, 5u+3u*i});
+    }
+    p.insert(p.end(), {0,0,500});
+    for (uint32_t i = 0; i < 8; ++i) {
+        const float t = 0.7853981634f * i;
+        p.insert(p.end(), {std::cos(t), std::sin(t), 501});
+        faces.insert(faces.end(), {30u, 31u+i, 31u+(i+1u)%8u});
+    }
+    for (auto& x : p) x *= .001f;
+    std::vector<float> away = p;
+    for (auto& x : away) x += .1f;
+    const uint32_t n = uint32_t(p.size()/3);
+    struct Case { const char* name; uint32_t stride; int32_t discovery; bool moved; bool exact; };
+    for (const Case& c : {Case{"no discovery", 0u, 0, false, false}, Case{"hash refresh", 2u, 0, false, false},
+                          Case{"signed quiet", 3u, 1, false, false}, Case{"signed scheduled", 2u, 1, false, true},
+                          Case{"signed motion", 3u, 1, true, true}}) {
+        FcdConfig cfg{};
+        fcd_default_config(FCD_BACKEND_ST_KNN, radius, &cfg);
+        cfg.hash_stride = c.stride;
+        FcdDetector* det = fcd_create(p.data(), n, faces.data(), uint32_t(faces.size()/3), &cfg);
+        CHECKF(det && fcd_set_st_signed_discovery(det, c.discovery) == 0, "%s: create", c.name);
+        if (!det) return;
+        uint32_t nv = 0, ne = 0;
+        fcd_get_pair_capacity(det, &nv, &ne);
+        std::vector<uint32_t> vt(nv), vf(nv), a(ne), b(ne);
+        FcdDetectStats stats{};
+        auto detect = [&](const std::vector<float>& x) {
+            return fcd_detect(det, x.data(), radius, vt.data(), vf.data(), a.data(), b.data(), &stats) == 0;
+        };
+        CHECKF(detect(c.moved ? away : p), "%s: first step", c.name);
+        std::vector<uint32_t> prev(n*8u, UINT32_MAX), older(prev);
+        prev[0] = 9u;
+        for (uint32_t j = 1; j < 8; ++j) prev[j] = j;
+        older[4] = 8u;
+        CHECKF(fcd_test_seed_vt_history(det, prev.data(), older.data(), n) == 0, "%s: seed", c.name);
+        CHECKF(detect(p), "%s: detect", c.name);
+        std::vector<uint32_t> row;
+        for (uint32_t j = 0; j < stats.vt_count; ++j)
+            if (vt[j] == 0u) row.push_back(vf[j]);
+        std::sort(row.begin(), row.end());
+        const std::vector<uint32_t> want = {1u, 2u, 3u, 4u, 5u, 6u, 7u, c.exact ? 8u : 9u};
+        CHECKF(row == want, "%s: %zu faces, last %u, expected last %u", c.name, row.size(),
+               row.empty() ? UINT32_MAX : row.back(), want.back());
+        fcd_destroy(det);
+    }
+}
+
 void testMeshletK8UpperSlotVtToEeSeeding() {
     std::printf("[test] CUDA meshlet-knn K=8 upper-slot VT-to-EE seeding on discovery and reuse\n");
     CHECK(fcd_cuda_set_device(0) == 0, "fcd_cuda_set_device(0) failed");
@@ -2300,6 +2359,7 @@ int main(int argc, char** argv) {
     testMeshletVtUniqueAfterRediscovery();
     testMeshletK8UpperSlotVtToEeSeeding();
     if (kMeshletSlots == 8u) testStK8FanRecovery();
+    if (kMeshletSlots == 8u) testStK8VtTailOnRefresh();
     testMultiGpuDeviceIsolation();
     testFoundCountsExceedASmallPairCapacity();
     testSharedWorlds();

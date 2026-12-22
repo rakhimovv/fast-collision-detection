@@ -1217,11 +1217,11 @@ public:
         const bool doHashActive = scheduled && !signedAny;
         if (signedAny) stU.doHash &= ~FCD_ST_DO_HASH_MASK;
         const bool cflCheck = (cflCheckInt != 0) && !signedExact;
-        bool forgetBuild = false;
+        uint32_t forgetBuild = 0u;
         if (doHashActive || (cflCheck && !signedAny)) {
             stHashStateMayBeSet = true;
         } else if (stHashStateMayBeSet) {
-            forgetBuild = true;
+            forgetBuild = 1u;
             stHashStateMayBeSet = false;
         }
         if (stFastBudget) {
@@ -1267,7 +1267,7 @@ public:
                 targetStream, d_pos, qR, d_counters, d_stDoHashFlag, motionSlot,
                 vtRevIn, eeRevIn, d_stPrevPos4, d_signedStInverse, CAND_STRIDE);
             if (!cudaOk(sErr)) return -1;
-            forgetBuild = true;
+            forgetBuild = scheduled ? 2u : 1u;
             stHashStateMayBeSet = false;
         }
 
@@ -1732,6 +1732,25 @@ FCD_TEST_API int32_t fcd_test_seed_ee_history(
     if (cudaDeviceSynchronize() != cudaSuccess ||
         cudaMemcpy(e.d_eeCandA, prev, bytes, cudaMemcpyHostToDevice) != cudaSuccess ||
         cudaMemcpy(e.d_eeCandB, older, bytes, cudaMemcpyHostToDevice) != cudaSuccess) return -1;
+    e.stDetectCount = 2u;
+    return 0;
+#else
+    return -1;
+#endif
+}
+
+// Seed the two VT histories so that the next detection is step 2. Other state stays as the last detection left it.
+FCD_TEST_API int32_t fcd_test_seed_vt_history(
+    FcdDetector* det, const uint32_t* prev, const uint32_t* older, uint32_t count
+) {
+    if (!det || !det->engine || !prev || !older) return -1;
+    auto& e = *det->engine;
+    if (!e.st || e.st->stRemap || !e.d_vtCandA || !e.d_vtCandB || count != e.mesh.vertexCount) return -1;
+#if FCD_ST_KNN_SLOTS == 8
+    const size_t bytes = static_cast<size_t>(count) * 8u * sizeof(uint32_t);
+    if (cudaDeviceSynchronize() != cudaSuccess ||
+        cudaMemcpy(e.d_vtCandA, prev, bytes, cudaMemcpyHostToDevice) != cudaSuccess ||
+        cudaMemcpy(e.d_vtCandB, older, bytes, cudaMemcpyHostToDevice) != cudaSuccess) return -1;
     e.stDetectCount = 2u;
     return 0;
 #else

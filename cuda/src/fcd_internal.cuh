@@ -139,7 +139,7 @@ cudaError_t launchStCflCheck(
 cudaError_t launchStKnn(
     const StCudaParams& params,
     bool cflCheck,
-    bool forgetBuild,
+    uint32_t forgetBuild,  // 0 = keep, 1 = drop the stored hash, 2 = also a scheduled signed refresh
     bool compactAdj,
     bool ringMore,
     bool fastMode,

@@ -1079,6 +1079,20 @@ public final class FastCollisionEngine {
         }
         stDetectCount = 2
     }
+
+    // Seed the VT histories so that the next detection is step 2. Other state stays as the last detection left it.
+    internal func seedStVertexHistoryForTesting(previous: [UInt32], older: [UInt32]) {
+        let st = ensureStKnn()
+        precondition(config.backend == .stKnn && pipelines.stTopK == 8 && !st.remap)
+        for (ids, buffer) in [(previous, st.vtCandA), (older, st.vtCandB)] {
+            precondition(ids.count == mesh.vertexCount * 8 && !ids.isEmpty)
+            precondition(ids.allSatisfy { $0 == UInt32.max || Int($0) < mesh.faceCount })
+            ids.withUnsafeBytes { bytes in
+                buffer.contents().copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+            }
+        }
+        stDetectCount = 2
+    }
     #endif
 
     /// Reset temporal candidate caches (call on simulation reset / teleport).
@@ -1725,7 +1739,7 @@ public final class FastCollisionEngine {
                 encoder: enc, positions: bufPos, queryRadius: qR, counters: counters,
                 motionFlags: st.doHashFlag, motionSlot: cflRan ? cflSlot : nil,
                 vtHints: vtRevIn, eeHints: eeRevIn, reference: st.prevPos4, inverse: discovery.inverse)
-            forgetBuild = 1
+            forgetBuild = scheduled ? 2 : 1
             stHashStateMayBeSet = false
         }
 

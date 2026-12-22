@@ -70,5 +70,48 @@ final class StKnnFanRecoveryTests: XCTestCase {
             }
         }
     }
+
+    // Same mesh and cases as testStK8VtTailOnRefresh in CUDA.
+    func testDisplacedFaceKeepsLastSlotExceptOnSignedRefresh() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Requires Metal") }
+        var p: [Float] = [0,0,0, -10,0,-20, 10,0,-20]
+        var faces: [UInt32] = [0,1,2]
+        for i in 0..<9 {
+            let z: Float = i < 8 ? 0.5 + 0.1 * Float(i) : 1.5
+            p += [-5,-5,z, 5,-5,z, 0,6,z]
+            faces += [UInt32(3 + 3*i), UInt32(4 + 3*i), UInt32(5 + 3*i)]
+        }
+        p += [0,0,500]
+        for i in 0..<8 {
+            let angle = Float(i) * Float.pi / 4
+            p += [cosf(angle), sinf(angle), 501]
+            faces += [30, UInt32(31 + i), UInt32(31 + (i + 1) % 8)]
+        }
+        p = p.map { $0 * 0.001 }
+        let away = p.map { $0 + 0.1 }
+        let mesh = CollisionMesh(restPositions: p, faces: faces)
+        let cases: [(name: String, stride: Int, signed: Bool, moved: Bool, exact: Bool)] = [
+            ("no discovery", 0, false, false, false), ("hash refresh", 2, false, false, false),
+            ("signed quiet", 3, true, false, false), ("signed scheduled", 2, true, false, true),
+            ("signed motion", 3, true, true, true)
+        ]
+        for c in cases {
+            let detector = try FastCollisionEngine(
+                device: device, mesh: mesh,
+                config: CollisionConfig(backend: .stKnn, queryRadius: 0.0075, hashStride: c.stride, stTopK: 8,
+                                        stDiscovery: c.signed ? .signedTransport : .hash)
+            )
+            _ = detector.detect(positions: c.moved ? away : p)
+            var previous = [UInt32](repeating: .max, count: mesh.vertexCount * 8)
+            var older = previous
+            previous[0] = 9
+            for j in 1..<8 { previous[j] = UInt32(j) }
+            older[4] = 8
+            detector.seedStVertexHistoryForTesting(previous: previous, older: older)
+            let hits = detector.detect(positions: p)
+            let row = zip(hits.vtV, hits.vtF).filter { $0.0 == 0 }.map { $0.1 }.sorted()
+            XCTAssertEqual(row, [1, 2, 3, 4, 5, 6, 7, c.exact ? 8 : 9], c.name)
+        }
+    }
 }
 #endif

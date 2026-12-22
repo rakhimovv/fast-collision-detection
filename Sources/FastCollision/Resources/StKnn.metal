@@ -293,11 +293,11 @@ kernel void st_pack_insert_hash(
     device const uint* edges [[buffer(5)]],
     device StFaceGeo* faceGeo [[buffer(6)]],
     device StEdgeGeo* edgeGeo [[buffer(7)]],
-    device atomic_uint* hashState [[buffer(8)]], // [0..1] CFL flags, [2] last build step, [3] invCell, [4] prevBuf, [5] curBuf
+    device atomic_uint* hashState [[buffer(8)]], // [0..1] CFL flags, [2] last build or signed refresh step, [3] invCell (0 = no hash), [4] prevBuf, [5] curBuf
     device uint* longEdgeQueue [[buffer(9)]],
     device atomic_uint* indirectArgs [[buffer(10)]],
     device atomic_uint* pairCounts [[buffer(11)]],
-    constant uint& forgetBuild [[buffer(12)]],
+    constant uint& forgetBuild [[buffer(12)]], // 1 = drop the stored hash, 2 = also a scheduled signed refresh
     device float* stPos [[buffer(13), function_constant(kRemap)]],
     device const uint* vertPerm [[buffer(14), function_constant(kRemap)]],
     uint gid [[thread_position_in_grid]],
@@ -318,7 +318,7 @@ kernel void st_pack_insert_hash(
     // - pairCounts is only written by downstream VT/EE passes.
     // - indirectArgs[cflSlot*4] is incremented here and reset post-consumption in st_prop_ee;
     //   nextSlot is untouched in this dispatch.
-    // - hashState[cflSlot] is read only when forgetBuild == 0 and written only when forgetBuild != 0.
+    // - hashState[cflSlot] is read by all threads only when forgetBuild == 0. Otherwise only thread 0 uses it.
     // - hashState[4] (prevBuf) is read-only in this dispatch and committed to hashState[5] downstream.
     if (gid == 0u) {
         if ((u.doHash & FCD_ST_FLAG_PRESERVE_COUNTERS) == 0u) {
@@ -329,9 +329,12 @@ kernel void st_pack_insert_hash(
         atomic_store_explicit(&hashState[nextSlot], 0u, memory_order_relaxed);
         atomic_store_explicit(&hashState[5], curBuf, memory_order_relaxed);
         if (forgetBuild != 0u) {
+            // A set flag here means the motion check triggered a signed refresh in this step.
+            const bool signedRefresh = forgetBuild == 2u ||
+                atomic_load_explicit(&hashState[cflSlot], memory_order_relaxed) != 0u;
             atomic_store_explicit(&hashState[cflSlot], 0u, memory_order_relaxed);
             if (!refresh) {
-                atomic_store_explicit(&hashState[2], 0u, memory_order_relaxed);
+                atomic_store_explicit(&hashState[2], signedRefresh ? u.detectCount : 0u, memory_order_relaxed);
                 atomic_store_explicit(&hashState[3], 0u, memory_order_relaxed);
             }
         }
@@ -776,7 +779,9 @@ kernel void st_prop_vt(
             top.promoteNonLocal();
 
 #if FCD_ST_TOP_K == 8
-            if (keep != INVALID_ID && top.id7 != INVALID_ID && !top.contains(keep)) {
+            // After a signed refresh in this step all eight faces are the nearest ones.
+            const bool signedRefresh = !kAlwaysHash && doHashFlag[3] == 0u && doHashFlag[2] == u.detectCount;
+            if (!signedRefresh && keep != INVALID_ID && top.id7 != INVALID_ID && !top.contains(keep)) {
                 top.id7 = keep;
                 top.locMask &= ~(1u << 7u);
             }
