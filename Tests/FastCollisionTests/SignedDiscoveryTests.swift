@@ -92,6 +92,30 @@ final class SignedDiscoveryTests: XCTestCase {
         XCTAssertEqual(targets(b), Array(0...7))
     }
 
+    func testK8LongEdgeKeepsAllFreshHits() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Requires Metal") }
+        // One edge longer than twice the radius under eight separate crossing edges.
+        var positions: [Float] = [-0.02, 0, 0, 0.02, 0, 0, 0, 0, -0.03]
+        for layer in 1...8 {
+            let z = Float(layer) * 0.001
+            positions += [0, -0.02, z, 0, 0.02, z, 0.08, 0, z]
+        }
+        let mesh = CollisionMesh(restPositions: positions, faces: Array(0..<27))
+        func edge(_ a: UInt32, _ b: UInt32) throws -> UInt32 {
+            UInt32(try XCTUnwrap((0..<mesh.edgeCount).first {
+                Set([mesh.edges[2 * $0], mesh.edges[2 * $0 + 1]]) == Set([a, b])
+            }))
+        }
+        let query = try edge(0, 1)
+        let crossing = try (1...8).map { try edge(UInt32(3 * $0), UInt32(3 * $0 + 1)) }
+        XCTAssertTrue(crossing.allSatisfy { $0 > query })
+        let config = CollisionConfig(queryRadius: 0.01, hashStride: 1, stTopK: 8, stDiscovery: .signedTransport)
+        let engine = try FastCollisionEngine(device: device, mesh: mesh, config: config)
+        let result = engine.detect(positions: positions)
+        let found = zip(result.ee0, result.ee1).compactMap { $0 == query ? $1 : nil }
+        XCTAssertEqual(found.sorted(), crossing.sorted())
+    }
+
     func testMortonRemappingAndBodyFilter() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Requires Metal") }
         // Large vertex-ID jumps trigger STNC remapping. Reverse face order
