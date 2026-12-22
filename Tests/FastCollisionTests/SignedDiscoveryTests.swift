@@ -102,12 +102,19 @@ final class SignedDiscoveryTests: XCTestCase {
         }
         let mesh = CollisionMesh(restPositions: positions, faces: Array(0..<27))
         func edge(_ a: UInt32, _ b: UInt32) throws -> UInt32 {
-            UInt32(try XCTUnwrap((0..<mesh.edgeCount).first {
-                Set([mesh.edges[2 * $0], mesh.edges[2 * $0 + 1]]) == Set([a, b])
-            }))
+            let index = (0..<mesh.edgeCount).first { (e: Int) -> Bool in
+                let v0 = mesh.edges[2 * e]
+                let v1 = mesh.edges[2 * e + 1]
+                return min(v0, v1) == a && max(v0, v1) == b
+            }
+            return UInt32(try XCTUnwrap(index))
         }
         let query = try edge(0, 1)
-        let crossing = try (1...8).map { try edge(UInt32(3 * $0), UInt32(3 * $0 + 1)) }
+        var crossing: [UInt32] = []
+        for layer in 1...8 {
+            let v = UInt32(3 * layer)
+            crossing.append(try edge(v, v + 1))
+        }
         XCTAssertTrue(crossing.allSatisfy { $0 > query })
         let config = CollisionConfig(queryRadius: 0.01, hashStride: 1, stTopK: 8, stDiscovery: .signedTransport)
         let engine = try FastCollisionEngine(device: device, mesh: mesh, config: config)
