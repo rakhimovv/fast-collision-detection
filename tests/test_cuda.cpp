@@ -1781,7 +1781,8 @@ void testStK8VtTailOnRefresh() {
     for (auto& x : away) x += .1f;
     const uint32_t n = uint32_t(p.size()/3);
     struct Case { const char* name; uint32_t stride; int32_t discovery; bool moved; bool exact; };
-    for (const Case& c : {Case{"no discovery", 0u, 0, false, false}, Case{"hash refresh", 2u, 0, false, false},
+    for (const Case& c : {Case{"no discovery", 0u, 0, false, false}, Case{"hash scheduled", 2u, 0, false, false},
+                          Case{"hash motion", 3u, 0, true, false},
                           Case{"signed quiet", 3u, 1, false, false}, Case{"signed scheduled", 2u, 1, false, true},
                           Case{"signed motion", 3u, 1, true, true}}) {
         FcdConfig cfg{};

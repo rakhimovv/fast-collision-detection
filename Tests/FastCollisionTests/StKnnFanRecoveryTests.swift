@@ -91,7 +91,8 @@ final class StKnnFanRecoveryTests: XCTestCase {
         let away = p.map { $0 + 0.1 }
         let mesh = CollisionMesh(restPositions: p, faces: faces)
         let cases: [(name: String, stride: Int, signed: Bool, moved: Bool, exact: Bool)] = [
-            ("no discovery", 0, false, false, false), ("hash refresh", 2, false, false, false),
+            ("no discovery", 0, false, false, false), ("hash scheduled", 2, false, false, false),
+            ("hash motion", 3, false, true, false),
             ("signed quiet", 3, true, false, false), ("signed scheduled", 2, true, false, true),
             ("signed motion", 3, true, true, true)
         ]
